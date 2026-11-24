@@ -14,6 +14,11 @@ config/settings.toml
 *.bak
 *.bak-*
 
+# 本地 PDF 暂存 / 工具临时目录（不要提交）
+pdfs_staging/
+.acl-repair/
+_tmp_probe/
+
 # 测试与工具缓存
 .pytest_cache/
 .ruff_cache/
