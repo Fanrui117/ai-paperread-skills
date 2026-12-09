@@ -22,6 +22,7 @@ def _client(cfg: Config, timeout: float = 20.0) -> httpx.Client:
         base_url=cfg.local_api.rstrip("/"),
         headers={"Zotero-API-Version": "3"},
         timeout=timeout,
+        trust_env=False,  # 本地 API 不能走系统代理
     )
 
 

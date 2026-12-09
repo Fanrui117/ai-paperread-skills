@@ -245,7 +245,21 @@ paperread ingest https://arxiv.org/abs/2401.12345 --run # 入库并立刻处理�
 
 > 需要 Zotero 正在运行，并勾选「允许其他应用与 Zotero 通信」。没有装 Zotero 或不想写库时，用浏览器插件入库后跑 `paperread find` + `paperread add` 即可。
 
-### 4.5 用 DSH agent 跑完整流程
+### 4.6 把笔记推进 Zotero 的「笔记」栏
+
+```bash
+paperread pushnote <key>                     # 把 note.md 写成该论文的子笔记（首次会弹授权）
+paperread pushnote <key> --file summary.md   # 推速览
+paperread pushnote <key> --dry-run --html-out note.html   # 只生成 HTML 检查，不写库
+```
+
+- 需要 **Zotero 10+** 且正在运行；首次在 Zotero 弹窗点允许（建议「Always Allow」，之后免弹）
+- 笔记里的 `[↓原文](translated.md#^pN)` 会转成 `zotero://open-pdf/library/items/<附件>?page=N`，点开直接跳到 PDF 对应页
+- 跨论文链接 `../PaperB-KEY/note.md` 转成 `zotero://select/library/items/KEY`
+- 同一文件重复推送会**更新原笔记**（记录在 `.paperread/state.json`），不会重复创建；`--force` 强制新建
+- 图片暂以 `[图：figX.png]` 占位（Zotero 内嵌图片需要附件上传，后续再加）
+
+### 4.7 用 DSH agent 跑完整流程
 
 本仓库自带 skill：`.agents/skills/paper-read/SKILL.md`。在 DSH 中打开本项目（或其父目录含 `.agents/skills`）即可被识别，然后直接说：
 
@@ -297,6 +311,7 @@ skill 里写的是相对命令与约定，换机器后只需改 `SKILL.md` 顶�
 | `修源` | `fixsrc <key> --import-json <f>` | 修复被 PDF 抽取破坏的源段落（`{id: {src, zh}}`，缓存自动重映射） |
 | `笔记同步` | `notesync <key> \| --all [--dry-run]` | 把笔记里已升级为 LaTeX 的公式图替换成 `$$...$$`（其它图保留） |
 | `图片排版` | `imggrid <key> --emit-tasks \| --import-json <f>` | 同图多裁片排版：导出图片组+页图，agent 决定并排/竖排/自定义后导入 |
+| `推笔记` | `pushnote <key> [--file note.md\|summary.md] [--dry-run] [--force]` | 把笔记内容写入 Zotero 子笔记（页链接可跳 PDF；Zotero 10+） |
 | `页面` | `page <key> <n>` | 渲染 PDF 第 n 页为 PNG（agent 核对公式/表格用） |
 | `校验` | `verify <key> \| --all` | 校验链接 / 锚点 / 图片 / frontmatter / 引文 |
 | `一键运行` | `run <key> \| --collection X` | extract → translate → packet 一条龙 |

@@ -515,9 +515,15 @@ def cmd_doctor(cfg, args) -> int:
         req = urllib.request.Request(cfg.local_api.rstrip("/") + "/users/0/items?limit=1", headers={"Zotero-API-Version": "3"})
         with urllib.request.urlopen(req, timeout=3) as resp:  # noqa: S310
             api_ok = resp.status == 200
+            zver = resp.headers.get("X-Zotero-Version", "")
     except Exception:  # noqa: BLE001
         api_ok = False
-    check("Zotero 本地 API", api_ok, cfg.local_api + ("（未开启时回退 sqlite 只读副本）" if not api_ok else ""), optional=True)
+        zver = ""
+    if api_ok and zver:
+        major = int(zver.split(".")[0]) if zver.split(".")[0].isdigit() else 0
+        check("Zotero 本地 API", True, f"Zotero {zver}（写笔记：{'支持' if major >= 10 else '需 Zotero 10+'}）")
+    else:
+        check("Zotero 本地 API", False, cfg.local_api + "（未开启时回退 sqlite 只读副本）", optional=True)
 
     try:
         probe = cfg.vault_root / ".paperread" / ".write-test"
@@ -841,6 +847,29 @@ def cmd_imggrid(cfg, args) -> int:
     return 1
 
 
+def cmd_pushnote(cfg, args) -> int:
+    """把笔记内容推进 Zotero 该论文条目的「笔记」栏。"""
+    from .zoterowrite import ZoteroWriteError, push_note
+
+    try:
+        res = push_note(cfg, args.key, filename=args.file, dry_run=args.dry_run, force=args.force)
+    except ZoteroWriteError as exc:
+        print(f"[pushnote] {exc}", file=sys.stderr)
+        return 1
+    except Exception as exc:  # noqa: BLE001
+        print(f"[pushnote] 失败：{exc}", file=sys.stderr)
+        return 1
+    if args.html_out:
+        Path(args.html_out).write_text(res.html, encoding="utf-8")
+        print(f"[pushnote] HTML 已写入 {args.html_out}（{res.html_len} 字符）")
+    if args.dry_run:
+        print(f"[pushnote] dry-run：HTML {res.html_len} 字符，未写入 Zotero")
+        return 0
+    print(f"[pushnote] {res.action} 笔记 {res.note_key}（{res.html_len} 字符）")
+    print(f"           zotero://select/library/items/{res.note_key}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="paperread", description="Zotero -> Obsidian 论文阅读流水线")
     parser.add_argument("--version", action="version", version=f"paperread {__version__}")
@@ -971,6 +1000,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_ig.add_argument("--emit-tasks", action="store_true", help="导出待排版图片组任务（含页图路径）")
     p_ig.add_argument("--import-json", default=None, help='导入布局 {group_id: {"mode": "grid|stack|raw", "text": "..."}}')
     p_ig.set_defaults(func=cmd_imggrid)
+
+    p_pn = sub.add_parser("pushnote", aliases=["推笔记"], help="把 note.md 内容推进 Zotero 该论文的「笔记」栏（Zotero 10+）")
+    p_pn.add_argument("key", help="Zotero item key（8 位）")
+    p_pn.add_argument("--file", default="note.md", help="要推送的笔记文件（默认 note.md，也可 summary.md）")
+    p_pn.add_argument("--dry-run", action="store_true", help="只生成 HTML，不写入 Zotero")
+    p_pn.add_argument("--html-out", default=None, help="把生成的 HTML 另存为文件（便于检查）")
+    p_pn.add_argument("--force", action="store_true", help="强制新建一条笔记（默认更新已有笔记）")
+    p_pn.set_defaults(func=cmd_pushnote)
 
     p_srch = sub.add_parser("search", aliases=["搜索"], help="在线检索 arXiv/Crossref 候选论文（不写库）")
     p_srch.add_argument("query", help="关键词（标题/主题/作者）")
