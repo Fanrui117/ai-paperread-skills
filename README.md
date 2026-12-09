@@ -259,7 +259,20 @@ paperread pushnote <key> --dry-run --html-out note.html   # 只生成 HTML 检�
 - 同一文件重复推送会**更新原笔记**（记录在 `.paperread/state.json`），不会重复创建；`--force` 强制新建
 - 图片暂以 `[图：figX.png]` 占位（Zotero 内嵌图片需要附件上传，后续再加）
 
-### 4.7 用 DSH agent 跑完整流程
+### 4.7 把批注写成 Zotero PDF 注释（左侧注释栏）
+
+```bash
+paperread annotate <key>              # 把 note.md 的批注写成 PDF 高亮注释
+paperread annotate <key> --dry-run    # 只打印计划
+paperread annotate <key> --limit 5    # 先试 5 条
+```
+
+- 逻辑：note.md 里每个带 `[↓原文](translated.md#^pN)` 的段落 → 在 PDF 里找到对应的英文段落 → 创建高亮注释，注释内容就是这段中文笔记
+- 在 Zotero PDF 的左侧「注释」栏查看；重复运行会**更新**已有注释（记录在 `.paperread/state.json`），不会重复新建
+- 需要 Zotero 10+ 和 PDF 附件；坐标按 PDF 左下原点写入
+- 注释里的公式暂以 `$...$` 原文显示（Zotero 注释栏不渲染 LaTeX）
+
+### 4.8 用 DSH agent 跑完整流程
 
 本仓库自带 skill：`.agents/skills/paper-read/SKILL.md`。在 DSH 中打开本项目（或其父目录含 `.agents/skills`）即可被识别，然后直接说：
 
@@ -312,6 +325,7 @@ skill 里写的是相对命令与约定，换机器后只需改 `SKILL.md` 顶�
 | `笔记同步` | `notesync <key> \| --all [--dry-run]` | 把笔记里已升级为 LaTeX 的公式图替换成 `$$...$$`（其它图保留） |
 | `图片排版` | `imggrid <key> --emit-tasks \| --import-json <f>` | 同图多裁片排版：导出图片组+页图，agent 决定并排/竖排/自定义后导入 |
 | `推笔记` | `pushnote <key> [--file note.md\|summary.md] [--dry-run] [--force]` | 把笔记内容写入 Zotero 子笔记（页链接可跳 PDF；Zotero 10+） |
+| `批注` | `annotate <key> [--dry-run] [--limit N] [--force]` | 把 note.md 的批注写成 Zotero PDF 高亮注释（左侧注释栏） |
 | `页面` | `page <key> <n>` | 渲染 PDF 第 n 页为 PNG（agent 核对公式/表格用） |
 | `校验` | `verify <key> \| --all` | 校验链接 / 锚点 / 图片 / frontmatter / 引文 |
 | `一键运行` | `run <key> \| --collection X` | extract → translate → packet 一条龙 |

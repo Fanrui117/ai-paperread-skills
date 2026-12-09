@@ -870,6 +870,28 @@ def cmd_pushnote(cfg, args) -> int:
     return 0
 
 
+def cmd_annotate(cfg, args) -> int:
+    """把 note.md 的批注写成 Zotero PDF 高亮注释。"""
+    from .zoteroannotate import ZoteroWriteError, build_plans, push_annotations
+
+    try:
+        if args.dry_run:
+            plans, skipped = build_plans(cfg, args.key)
+            print(f"[annotate] 计划 {len(plans)} 条注释（跳过 {skipped} 个锚点）")
+            for p in plans[:8]:
+                print(f"  {p.block_id} 第 {p.page} 页  {p.comment[:60]}")
+            return 0
+        created, updated = push_annotations(cfg, args.key, limit=args.limit, force=args.force)
+    except ZoteroWriteError as exc:
+        print(f"[annotate] {exc}", file=sys.stderr)
+        return 1
+    except Exception as exc:  # noqa: BLE001
+        print(f"[annotate] 失败：{exc}", file=sys.stderr)
+        return 1
+    print(f"[annotate] 新建 {created} 条、更新 {updated} 条注释（左侧注释栏查看）")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="paperread", description="Zotero -> Obsidian 论文阅读流水线")
     parser.add_argument("--version", action="version", version=f"paperread {__version__}")
@@ -1008,6 +1030,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_pn.add_argument("--html-out", default=None, help="把生成的 HTML 另存为文件（便于检查）")
     p_pn.add_argument("--force", action="store_true", help="强制新建一条笔记（默认更新已有笔记）")
     p_pn.set_defaults(func=cmd_pushnote)
+
+    p_an = sub.add_parser("annotate", aliases=["批注"], help="把 note.md 的批注写成 Zotero PDF 高亮注释（左侧注释栏）")
+    p_an.add_argument("key", help="Zotero item key（8 位）")
+    p_an.add_argument("--dry-run", action="store_true", help="只打印计划，不写入")
+    p_an.add_argument("--limit", type=int, default=None, help="只处理前 N 条（调试用）")
+    p_an.add_argument("--force", action="store_true", help="强制新建（默认更新已有注释）")
+    p_an.set_defaults(func=cmd_annotate)
 
     p_srch = sub.add_parser("search", aliases=["搜索"], help="在线检索 arXiv/Crossref 候选论文（不写库）")
     p_srch.add_argument("query", help="关键词（标题/主题/作者）")
