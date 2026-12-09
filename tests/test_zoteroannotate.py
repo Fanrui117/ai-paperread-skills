@@ -1,7 +1,13 @@
 """note.md -> Zotero 注释计划的基础测试。"""
 import pymupdf
 
-from paperread.zoteroannotate import _sort_index, block_rects, parse_note_comments
+from paperread.zoteroannotate import (
+    COLOR_PALETTE,
+    _sort_index,
+    block_rects,
+    color_sequence,
+    parse_note_comments,
+)
 
 
 def test_parse_note_comments_links_and_bullets():
@@ -45,3 +51,12 @@ def test_block_rects_uses_pdf_bottom_left_coordinates():
 
 def test_sort_index_format():
     assert _sort_index(3, [[0, 100, 10, 110]], 792) == "00002|000000|00682"
+
+
+def test_color_sequence_fixed_and_random():
+    assert color_sequence("#123456", 3) == ["#123456", "#123456", "#123456"]
+    seq = color_sequence(None, 20)
+    assert len(seq) == 20
+    assert all(c in COLOR_PALETTE for c in seq)
+    assert set(seq[:8]) == set(COLOR_PALETTE)  # 一轮覆盖全部颜色
+    assert all(seq[i] != seq[i + 1] for i in range(len(seq) - 1))  # 相邻不重复

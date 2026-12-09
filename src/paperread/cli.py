@@ -872,16 +872,19 @@ def cmd_pushnote(cfg, args) -> int:
 
 def cmd_annotate(cfg, args) -> int:
     """把 note.md 的批注写成 Zotero PDF 高亮注释。"""
-    from .zoteroannotate import ZoteroWriteError, build_plans, push_annotations
+    from .zoteroannotate import ZoteroWriteError, build_plans, color_sequence, push_annotations
 
     try:
         if args.dry_run:
             plans, skipped = build_plans(cfg, args.key)
+            colors = color_sequence(args.color, len(plans))
             print(f"[annotate] 计划 {len(plans)} 条注释（跳过 {skipped} 个锚点）")
-            for p in plans[:8]:
-                print(f"  {p.block_id} 第 {p.page} 页  {p.comment[:60]}")
+            for p, c in list(zip(plans, colors))[:8]:
+                print(f"  {p.block_id} 第 {p.page} 页 {c}  {p.comment[:50]}")
             return 0
-        created, updated = push_annotations(cfg, args.key, limit=args.limit, force=args.force)
+        created, updated = push_annotations(
+            cfg, args.key, limit=args.limit, force=args.force, color=args.color, recolor=args.recolor
+        )
     except ZoteroWriteError as exc:
         print(f"[annotate] {exc}", file=sys.stderr)
         return 1
@@ -1036,6 +1039,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_an.add_argument("--dry-run", action="store_true", help="只打印计划，不写入")
     p_an.add_argument("--limit", type=int, default=None, help="只处理前 N 条（调试用）")
     p_an.add_argument("--force", action="store_true", help="强制新建（默认更新已有注释）")
+    p_an.add_argument("--color", default=None, help="固定颜色（如 #ffd400）；默认从 Zotero 调色板随机配色")
+    p_an.add_argument("--recolor", action="store_true", help="更新已有注释时重新随机上色")
     p_an.set_defaults(func=cmd_annotate)
 
     p_srch = sub.add_parser("search", aliases=["搜索"], help="在线检索 arXiv/Crossref 候选论文（不写库）")

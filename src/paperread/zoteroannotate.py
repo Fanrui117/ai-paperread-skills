@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import random
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +24,17 @@ from .zoterowrite import ZoteroWriteError, ZoteroWriter
 
 ANCHOR_RE = re.compile(r"translated\.md#\^([A-Za-z0-9]+)")
 DEFAULT_COLOR = "#ffd400"
+# Zotero 阅读器默认的 8 种注释颜色
+COLOR_PALETTE = ["#ffd400", "#ff6666", "#5fb236", "#2ea8e5", "#a28ae5", "#e56eee", "#f19837", "#aaaaaa"]
+
+
+def color_sequence(spec: str | None, count: int) -> list[str]:
+    """固定颜色时全部用它；否则从调色板随机打乱后循环，保证相邻颜色不同。"""
+    if spec:
+        return [spec] * count
+    palette = list(COLOR_PALETTE)
+    random.shuffle(palette)
+    return [palette[i % len(palette)] for i in range(count)]
 
 
 @dataclass
@@ -208,14 +220,24 @@ def build_plans(cfg: Config, key: str, *, filename: str = "note.md") -> tuple[li
     return plans, skipped
 
 
-def push_annotations(cfg: Config, key: str, *, dry_run: bool = False, limit: int | None = None, force: bool = False) -> tuple[int, int]:
-    """创建/更新注释，返回 (创建数, 更新数)。"""
+def push_annotations(
+    cfg: Config,
+    key: str,
+    *,
+    dry_run: bool = False,
+    limit: int | None = None,
+    force: bool = False,
+    color: str | None = None,
+    recolor: bool = False,
+) -> tuple[int, int]:
+    """创建/更新注释，返回 (创建数, 更新数)。color 为 None 时随机配色。"""
     plans, skipped = build_plans(cfg, key)
     if limit:
         plans = plans[:limit]
     if dry_run:
         return 0, 0
 
+    colors = color_sequence(color, len(plans))
     writer = ZoteroWriter(cfg)
     pdf_key = writer.pdf_key(key)
     if not pdf_key:
@@ -225,7 +247,7 @@ def push_annotations(cfg: Config, key: str, *, dry_run: bool = False, limit: int
     existing: dict[str, str] = rec.setdefault("zotero_annotations", {})
     doc = pymupdf.open(_pdf_path(cfg, key))
     created = updated = 0
-    for plan in plans:
+    for i, plan in enumerate(plans):
         page_height = doc[plan.page - 1].rect.height
         payload = {
             "itemType": "annotation",
@@ -233,7 +255,7 @@ def push_annotations(cfg: Config, key: str, *, dry_run: bool = False, limit: int
             "annotationType": "highlight",
             "annotationText": plan.text[:4000],
             "annotationComment": plan.comment,
-            "annotationColor": DEFAULT_COLOR,
+            "annotationColor": colors[i],
             "annotationPageLabel": str(plan.page),
             "annotationSortIndex": _sort_index(plan.page, plan.rects, page_height),
             "annotationPosition": json.dumps({"pageIndex": plan.page - 1, "rects": plan.rects}),
@@ -244,11 +266,10 @@ def push_annotations(cfg: Config, key: str, *, dry_run: bool = False, limit: int
             if note_key and not force:
                 item = writer._request("GET", f"/users/0/items/{note_key}").json()
                 version = item.get("version")
-                r = writer._request(
-                    "PATCH",
-                    f"/users/0/items/{note_key}",
-                    json={"annotationComment": plan.comment, "version": version},
-                )
+                body: dict = {"annotationComment": plan.comment, "version": version}
+                if recolor:
+                    body["annotationColor"] = colors[i]
+                r = writer._request("PATCH", f"/users/0/items/{note_key}", json=body)
                 if r.status_code >= 400:
                     raise ZoteroWriteError(f"HTTP {r.status_code}: {r.text[:200]}")
                 updated += 1

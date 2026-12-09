@@ -52,7 +52,7 @@ whenToUse: 用户提到 Zotero 论文、Obsidian 论文笔记、全文翻译、�
 | `paperread notesync <key> \| --all [--dry-run]` | 把笔记里已升级为 LaTeX 的公式图替换成 `$$...$$`（其它图保留） |
 | `paperread imggrid <key> --emit-tasks \| --import-json <f>` | 同图多裁片排版：导出图片组+页图，agent 看原图决定并排/竖排/自定义 |
 | `paperread pushnote <key> [--file note.md] [--dry-run] [--force]` | 把笔记内容写入 Zotero 该论文的「笔记」栏（Zotero 10+；页链接跳 PDF） |
-| `paperread annotate <key> [--dry-run] [--limit N] [--force]` | 把 note.md 的批注写成 Zotero PDF 高亮注释（左侧注释栏） |
+| `paperread annotate <key> [--dry-run] [--limit N] [--force] [--color #hex] [--recolor]` | 把 note.md 的批注写成 Zotero PDF 高亮注释（左侧注释栏；默认随机配色） |
 | `paperread page <key> <page>` | 把 PDF 某页渲染成 PNG（`work/<key>/pages/pNNN.png`），供 agent 核对公式/表格 |
 | `paperread verify <key> \| --all` | 校验链接/锚点/图片/frontmatter/引文 |
 | `paperread audit` | 审计库：可用 / 缺 PDF / 孤儿 / 已忽略 |
