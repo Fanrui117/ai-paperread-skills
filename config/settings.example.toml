@@ -25,7 +25,7 @@ provider = "agent"
 # ---- 以下仅 provider = "deepseek" 时使用 ----
 api_base = "https://api.deepseek.com"
 model = "deepseek-chat"
-# 密钥三种来源任选其一：这里 / 环境变量 / DSH 凭据（~/.dsh/.credentials.yaml）
+# DeepSeek 密钥优先级：api_key > 环境变量 ${api_key_env} > DSH 凭据（需 use_dsh_credentials = true）
 api_key = ""
 api_key_env = "DEEPSEEK_API_KEY"
 use_dsh_credentials = false
@@ -37,7 +37,7 @@ baidu_secret = ""
 
 # 单次请求最大字符数（用于切批）
 batch_chars = 4000
-# 术语表：每行 `原文<TAB>译文`，翻译时作为强约束注入
+# 术语表：每行 `原文<TAB>译文`，路径相对仓库根目录解析；当前仅注入 DeepSeek prompt
 glossary = "config/glossary.tsv"
 
 # 机器翻译常见错译修正（只作用于译文，按顺序 replace）
@@ -45,14 +45,13 @@ glossary = "config/glossary.tsv"
 # "地面真实" = "真值"
 
 [note]
-# 笔记语言：zh / en
+# 预留配置：当前版本仅加载、未参与笔记生成（笔记语言与 tags 由模板和撰写者/agent 决定）
 language = "zh"
-# 是否在笔记 frontmatter 写入 tags
 write_tags = true
 
-# 忽略规则：不进 vault、不报错
+# 忽略规则：不进规划/目录、不报错
 [ignore]
-# 集合名（含子串匹配，如草稿箱）
+# 集合路径中某一段集合名的精确匹配（非子串，大小写敏感）；论文所属集合全部命中时才忽略
 collections = []
 # Zotero item key（8 位）
 items = []
@@ -70,7 +69,7 @@ api_base = "https://mineru.net/api/v4"
 backend = "pymupdf"
 
 [render]
-# 同一张图的多张裁片：尺寸相近时自动并排（每行 3 张）；组合图/标签条不并排
+# 同一张图的连续裁片：数量 2–6 且宽高比/高度满足启发式条件时自动并排（每行 3 张 Markdown 表格）
 image_grid = true
 
 # 人工覆写的论文简称（Zotero item key 或完整标题 -> 简称）
