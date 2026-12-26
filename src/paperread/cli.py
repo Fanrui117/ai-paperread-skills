@@ -1,4 +1,4 @@
-"""PaperRead CLI：scan / plan / status。"""
+"""PaperRead CLI：子命令注册与调度，以及 index / status / doctor / verify 等命令实现。"""
 from __future__ import annotations
 
 import argparse
@@ -55,23 +55,24 @@ def _scan_stats(lib: ZoteroLibrary) -> dict:
     }
 
 
-def _refresh_library_snapshot(cfg) -> None:
-    """把当前 Zotero 库写回 library.json（ingest/collect 新增条目后调用）。"""
-    lib = load_library_auto(cfg)
+def _save_library_snapshot(cfg, lib: ZoteroLibrary) -> dict:
+    """把已加载的 ZoteroLibrary 写入 library.json，返回写入的 payload。"""
     cfg.ensure_dirs()
     payload = lib.to_dict()
     payload["scanned_at"] = datetime.now().isoformat(timespec="seconds")
     payload["stats"] = _scan_stats(lib)
     save_json(cfg.library_json, payload)
+    return payload
+
+
+def _refresh_library_snapshot(cfg) -> dict:
+    """重新加载当前 Zotero 库并写回 library.json（ingest/collect 新增条目后调用）。"""
+    return _save_library_snapshot(cfg, load_library_auto(cfg))
 
 
 def cmd_scan(cfg, args) -> int:
     lib = load_library_auto(cfg)
-    cfg.ensure_dirs()
-    payload = lib.to_dict()
-    payload["scanned_at"] = datetime.now().isoformat(timespec="seconds")
-    payload["stats"] = _scan_stats(lib)
-    save_json(cfg.library_json, payload)
+    payload = _save_library_snapshot(cfg, lib)
 
     if args.json:
         import json
@@ -192,7 +193,7 @@ def cmd_extract(cfg, args) -> int:
     state = load_state(cfg)
     rec = state.get("papers", {}).get(args.key)
     if not rec:
-        print(f"[error] 论文 {args.key} 没有目录记录，请先 `paperread plan --apply`", file=sys.stderr)
+        print(f"[error] 论文 {args.key} 没有目录记录，请先 `paperread add {args.key}`（或 `paperread plan --apply`）", file=sys.stderr)
         return 1
     paper_dir = cfg.library_root / rec["dir"]
     assets = paper_dir / "assets"
@@ -502,7 +503,7 @@ def cmd_doctor(cfg, args) -> int:
     check("Python >= 3.11", sys.version_info >= (3, 11), sys.version.split()[0])
     check("配置文件", bool(cfg.source_path), str(cfg.source_path or "未找到 config/settings.toml（先跑 paperread init）"))
     try:
-        import fitz  # noqa: F401
+        import pymupdf  # noqa: F401
 
         check("PyMuPDF", True)
     except Exception as exc:  # noqa: BLE001
@@ -541,7 +542,12 @@ def cmd_doctor(cfg, args) -> int:
         check("百度翻译凭据", bool(cfg.baidu_appid and cfg.baidu_secret), "appid/secret 见 config/settings.toml")
     else:
         check("DeepSeek key", bool(cfg.api_key()), "config/api_key、环境变量或 DSH 凭据")
-    check("MinerU key（可选）", bool(cfg.mineru_api_key), "未配置时只能用 pymupdf 后端")
+    check(
+        "MinerU key（可选）",
+        bool(cfg.mineru_api_key),
+        "已配置" if cfg.mineru_api_key else "未配置时只能用 pymupdf 后端",
+        optional=True,
+    )
     skill = PROJECT_ROOT / ".agents" / "skills" / "paper-read" / "SKILL.md"
     check("DSH skill", skill.is_file(), str(skill))
     print("\n[doctor] 全部通过" if ok else "\n[doctor] 有未通过项，按上面提示修复")
@@ -662,7 +668,7 @@ def cmd_find(cfg, args) -> int:
 
 
 def cmd_add(cfg, args) -> int:
-    """按 key / 标题 / DOI 添加单篇到 vault（不扫描全库、不建其它论文目录）。"""
+    """按 key / 标题 / DOI 添加单篇到 vault（只建这一篇的目录，同时刷新 library.json）。"""
     from .ingest import resolve_one
 
     lib = load_library_auto(cfg)
@@ -690,6 +696,8 @@ def cmd_add(cfg, args) -> int:
     if entry.status != "exists":
         created = apply_plan(plan, cfg, load_state(cfg))
         print(f"   已创建目录 {len(created)} 个")
+    _save_library_snapshot(cfg, lib)
+    print("   已刷新 .paperread/library.json（含全库元数据，供 translate/packet/page 等使用）")
     if args.run:
         return _pipeline_one(cfg, paper.key, backend=args.backend, dry_run=args.dry_run, formulas=args.formulas)
     print("   下一步：paperread extract <key> / paperread translate <key> / paperread packet <key>")
@@ -806,29 +814,42 @@ def cmd_collect(cfg, args) -> int:
         print("[collect] 没有选中任何候选", file=sys.stderr)
         return 1
     keys: list[str] = []
+    failed = 0
     for c in picks:
         try:
             key, _ = ingest_metadata(cfg, c.to_meta(), collection=args.collection)
             keys.append(key)
             print(f"[collect] 已入库 {key}  {c.title[:70]}")
         except Exception as exc:  # noqa: BLE001
+            failed += 1
             print(f"[collect] 入库失败：{c.title[:60]} → {exc}", file=sys.stderr)
     if not keys:
         return 1
+    _refresh_library_snapshot(cfg)
     if args.run:
         lib = load_library_auto(cfg)
         for key in keys:
             paper, _ = resolve_one(lib, key)
             if paper is None:
+                failed += 1
                 print(f"[collect] {key} 暂未同步，稍后 `paperread add {key}`")
                 continue
             plan = build_plan(lib, cfg, load_state(cfg), keys={key})
             if plan.entries and plan.entries[0].status != "exists":
                 apply_plan(plan, cfg, load_state(cfg))
-            _pipeline_one(cfg, key, backend=args.backend, dry_run=args.dry_run, formulas=args.formulas)
-    _refresh_library_snapshot(cfg)
-    print(f"[collect] 完成：入库 {len(keys)} 篇；接着可 `paperread packet <key>` 让 agent 写笔记")
-    return 0
+            try:
+                if _pipeline_one(cfg, key, backend=args.backend, dry_run=args.dry_run, formulas=args.formulas):
+                    failed += 1
+            except Exception as exc:  # noqa: BLE001
+                failed += 1
+                print(f"[collect] {key} 流水线失败：{type(exc).__name__}: {exc}", file=sys.stderr)
+    summary = f"[collect] 完成：成功入库 {len(keys)} 篇" + (f"，失败 {failed} 项" if failed else "")
+    if args.run:
+        summary += "；agent 翻译路线导入译文后请重跑 `paperread packet <key>` 再写笔记"
+    else:
+        summary += "；本次未建目录，后续处理请先对每篇执行 `paperread add <key>`（勿重跑 collect 以免重复入库）"
+    print(summary)
+    return 1 if failed else 0
 
 
 def cmd_imggrid(cfg, args) -> int:
@@ -995,7 +1016,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_find.add_argument("query", help="key / 标题片段 / DOI / 作者")
     p_find.set_defaults(func=cmd_find)
 
-    p_add = sub.add_parser("add", aliases=["添加"], help="添加单篇论文到 vault（不扫描全库）")
+    p_add = sub.add_parser("add", aliases=["添加"], help="添加单篇论文到 vault（只建这一篇目录，并刷新 library.json）")
     p_add.add_argument("query", help="key / 标题片段 / DOI")
     p_add.add_argument("--run", action="store_true", help="建目录后立刻跑 extract -> translate -> packet")
     p_add.add_argument("--dry-run", action="store_true", help="翻译只渲染英文+锚点")
@@ -1003,7 +1024,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--formulas", action="store_true", help="导出公式任务（agent 识别后升级为 LaTeX）")
     p_add.set_defaults(func=cmd_add)
 
-    p_ing = sub.add_parser("ingest", aliases=["入库"], help="把 arXiv/DOI 论文写入 Zotero（可选集合），再处理进 vault")
+    p_ing = sub.add_parser("ingest", aliases=["入库"], help="把 arXiv/DOI 论文写入 Zotero（可选集合）并建论文目录；--run 接着跑流水线")
     p_ing.add_argument("identifier", help="arXiv ID / DOI / URL")
     p_ing.add_argument("--collection", help="Zotero 集合名（写入后移动到该集合）")
     p_ing.add_argument("--no-process", action="store_true", help="只写入 Zotero，不建 Obsidian 目录")
@@ -1011,7 +1032,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ing.add_argument("--dry-run", action="store_true", help="翻译只渲染英文+锚点")
     p_ing.add_argument("--backend", choices=["pymupdf", "mineru"], default=None, help="解析后端")
     p_ing.add_argument("--formulas", action="store_true", help="导出公式任务（agent 识别后升级为 LaTeX）")
-    p_ing.add_argument("--pdf", help="本地 PDF 路径（跳过自动下载，适合 arXiv 限流时）")
+    p_ing.add_argument("--pdf", help="本地 PDF 路径（跳过自动下载；裸 DOI/Crossref 不会自动下载 PDF 时建议提供）")
     p_ing.set_defaults(func=cmd_ingest)
 
     p_ns = sub.add_parser("notesync", aliases=["笔记同步"], help="把笔记里已升级为 LaTeX 的公式图替换成 $$...$$")
@@ -1040,7 +1061,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_an.add_argument("--limit", type=int, default=None, help="只处理前 N 条（调试用）")
     p_an.add_argument("--force", action="store_true", help="强制新建（默认更新已有注释）")
     p_an.add_argument("--color", default=None, help="固定颜色（如 #ffd400）；默认从 Zotero 调色板随机配色")
-    p_an.add_argument("--recolor", action="store_true", help="更新已有注释时重新随机上色")
+    p_an.add_argument("--recolor", action="store_true", help="更新已有注释时也更新颜色（配合 --color 用固定色，否则随机色）")
     p_an.set_defaults(func=cmd_annotate)
 
     p_srch = sub.add_parser("search", aliases=["搜索"], help="在线检索 arXiv/Crossref 候选论文（不写库）")

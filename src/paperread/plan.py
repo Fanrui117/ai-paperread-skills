@@ -82,7 +82,7 @@ def sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:
     return h.hexdigest()
 
 
-def load_json(path: Path, default):
+def load_json(path: Path, default=None):
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)

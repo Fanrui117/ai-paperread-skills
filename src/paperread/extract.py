@@ -434,7 +434,7 @@ def extract_paper(cfg: Config, key: str, *, backend: str | None = None) -> Extra
     state = load_state(cfg)
     rec = state.get("papers", {}).get(key)
     if not rec:
-        raise RuntimeError(f"论文 {key} 还没有目录记录，请先运行 `paperread plan --apply`")
+        raise RuntimeError(f"论文 {key} 还没有目录记录，请先运行 `paperread add {key}`（或 `paperread plan --apply`）")
 
     paper_dir = cfg.library_root / rec["dir"]
     paper_dir.mkdir(parents=True, exist_ok=True)

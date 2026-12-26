@@ -95,6 +95,10 @@ def parse_identifier(raw: str) -> tuple[str, str]:
     m = BARE_ARXIV_RE.match(s)
     if m:
         return "arxiv", m.group(1)
+    s = re.sub(r"^(?:https?://)?(?:dx\.)?doi\.org/", "", s, flags=re.I)
+    m = re.match(r"^doi:\s*(10\.\d{4,9}/\S+)$", s, flags=re.I)
+    if m:
+        s = m.group(1)
     if DOI_RE.match(s):
         return "doi", s
     if s.lower().startswith(("http://", "https://")):

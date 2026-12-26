@@ -46,6 +46,9 @@ def test_parse_identifier():
     assert parse_identifier("arXiv:2401.12345v2") == ("arxiv", "2401.12345")
     assert parse_identifier("https://arxiv.org/abs/2401.12345") == ("arxiv", "2401.12345")
     assert parse_identifier("10.1000/abc") == ("doi", "10.1000/abc")
+    assert parse_identifier("https://doi.org/10.1000/abc") == ("doi", "10.1000/abc")
+    assert parse_identifier("http://dx.doi.org/10.1000/abc") == ("doi", "10.1000/abc")
+    assert parse_identifier("doi:10.1000/abc") == ("doi", "10.1000/abc")
     assert parse_identifier("https://example.com/paper") == ("url", "https://example.com/paper")
     assert parse_identifier("some paper title") == ("query", "some paper title")
 
